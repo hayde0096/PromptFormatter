@@ -907,12 +907,30 @@
             return text.trimEnd();
         }
 
+        const UNDERSCORE_RULES = [
+            // 词/闭括号 与 词/开括号 之间的下划线（如 split_screen、girl_(solo)、girls'_school）
+            {
+                test: /(?<=[\p{L}\p{N})\]}"'])_(?=[\p{L}\p{N}({["']|\\\()/u,
+                replace: /(?<=[\p{L}\p{N})\]}"'])_(?=[\p{L}\p{N}({["']|\\\()/gu
+            },
+            // 标点符号之后的下划线（如 left_panel:_close-up_shot、AAA_-_AAA 后半段、Mr._Smith）
+            {
+                test: /(?<=[:.;!?'"%\/\-+=~*&|#@><({\[)}\]])_(?=[\p{L}\p{N}({["']|\\\()/u,
+                replace: /(?<=[:.;!?'"%\/\-+=~*&|#@><({\[)}\]])_(?=[\p{L}\p{N}({["']|\\\()/gu
+            },
+            // 标点符号之前的下划线（如 AAA_-_AAA 前半段、a_:_b、a_->_b），避开颜文字（如 ^_^、>_<、-_-、._.）与 __通配符__
+            {
+                test: /(?<=[\p{L}\p{N})\]}"'])_(?=[:.;!?'"%\/\-+=~*&|#@><({\[)}\]]|\\\()/u,
+                replace: /(?<=[\p{L}\p{N})\]}"'])_(?=[:.;!?'"%\/\-+=~*&|#@><({\[)}\]]|\\\()/gu
+            }
+        ];
+
         function hasReplaceableUnderscore(text) {
-            return /(?<=[\p{L}\p{N})])_(?=[\p{L}\p{N}(]|\\\()/u.test(text);
+            return UNDERSCORE_RULES.some(rule => rule.test.test(text));
         }
 
         function replaceUnderscores(text) {
-            return text.replace(/(?<=[\p{L}\p{N})])_(?=[\p{L}\p{N}(]|\\\()/gu, ' ');
+            return UNDERSCORE_RULES.reduce((acc, rule) => acc.replace(rule.replace, ' '), text);
         }
 
         function replaceSpaceWithUnderscore(text) {
@@ -940,8 +958,8 @@
             if (!input) return '';
             let result = input;
 
-            // 数字权重格式：1.5::text::
-            result = result.replace(/(-?\d+\.?\d*)::([^:]+)::/g, (match, weight, text) => {
+            // 数字权重格式：1.5::text::（允许内部包含单个冒号，如 1.5::left_panel: close-up::）
+            result = result.replace(/(-?\d+\.?\d*)::((?:[^:]|:(?!:))+)::/g, (match, weight, text) => {
                 const w = parseFloat(weight);
                 const converted = (w - 1.0) / 2.0 + 1.0;
                 return `(${text.trim()}:${converted.toFixed(2).replace(/\.?0+$/, '')})`;
@@ -970,8 +988,8 @@
             if (!input) return '';
             let result = input;
 
-            // ComfyUI格式 (text:1.25) 或 (text,:1.25)，支持单层嵌套括号与转义括号
-            result = result.replace(/\(((?:[^():\\]|\\.|(?:\([^()]*\)))+):,?(-?\d+\.?\d*)\)/g, (match, text, weight) => {
+            // ComfyUI格式 (text:1.25) 或 (text,:1.25)，支持单层嵌套括号、转义括号与内部冒号
+            result = result.replace(/\(((?:[^()\\]|\\.|(?:\([^()]*\)))+?):,?(-?\d+\.?\d*)\)/g, (match, text, weight) => {
                 const w = parseFloat(weight);
                 const converted = (w - 1.0) * 2.0 + 1.0;
                 const weightStr = converted.toFixed(1).replace(/\.?0+$/, '');
